@@ -1,4 +1,65 @@
-/*
+// Initialize SD Card with diagnostics
+  Serial.print(F("Init SD (CS Pin "));
+  Serial.print(SD_CS);
+  Serial.print(F(")... "));
+  
+  pinMode(SD_CS, OUTPUT);
+  digitalWrite(SD_CS, HIGH);
+  
+  // Try multiple initialization methods
+  bool sdInit = false;
+  
+  // Method 1: Standard init
+  if (SD.begin(SD_CS)) {
+    sdInit = true;
+  } 
+  // Method 2: Try with SPI speed configuration
+  else {
+    delay(100);
+    pinMode(10, OUTPUT); // Disable other SPI devices if any
+    digitalWrite(10, HIGH);
+    if (SD.begin(SD_CS, 11, 12, 13)) { // MOSI, MISO, SCK
+      sdInit = true;
+    }
+  }
+  
+  if (!sdInit) {
+    Serial.println(F("FAILED"));
+    Serial.println(F("Troubleshooting:"));
+    Serial.println(F("- SD card inserted correctly?"));
+    Serial.println(F("- Card formatted as FAT16/FAT32?"));
+    Serial.println(F("- Try different SD card (< 32GB)"));
+    Serial.println(F("- Wiring: CS->8, MOSI->11, MISO->12, SCK->13"));
+    Serial.println(F("- Check 5V and GND connections"));
+    Serial.println(F("- Add 10K pull-up on MISO if needed"));
+  } else {
+    Serial.println(F("OK"));
+    sdReady = true;
+    
+    // Try to create/open file
+    if (!SD.exists("FL15.CSV")) {
+      File f = SD.open("FL15.CSV", FILE_WRITE);
+      if (f) {
+        f.println(F("Timestamp,Temperature(C),Humidity(%),Pressure(hPa),Altitude(m)"));
+        f.close();
+        Serial.println(F("Created FL15.CSV"));
+      } else {
+        Serial.println(F("Cannot create file - card may be write-protected"));
+        sdReady = false;
+      }
+    } else {
+      Serial.println(F("FL15.CSV exists - appending data"));
+      // Test write access
+      File f = SD.open("FL15.CSV", FILE_WRITE);
+      if (f) {
+        f.close();
+        Serial.println(F("Write access: OK"));
+      } else {
+        Serial.println(F("Write access: FAILED - check write protection"));
+        sdReady = false;
+      }
+    }
+  /*
  * Environmental Data Logger
  * Sensors: DHT12 (Temperature & Humidity), BMP280 (Pressure & Altitude)
  * Storage: SD Card Module
@@ -43,17 +104,27 @@ bool sdReady = false;
 
 void setup() {
   Serial.begin(9600);
-  delay(1000);
+  delay(2000);
   
   Serial.println(F("\n================================"));
   Serial.println(F("  Environmental Data Logger"));
   Serial.println(F("  DHT12 + BMP280 + SD Card"));
   Serial.println(F("================================\n"));
   
-  // Initialize SD Card
-  Serial.print(F("Init SD... "));
+  // Initialize SD Card with diagnostics
+  Serial.print(F("Init SD (CS Pin "));
+  Serial.print(SD_CS);
+  Serial.print(F(")... "));
+  
+  pinMode(SD_CS, OUTPUT);
+  digitalWrite(SD_CS, HIGH);
+  
   if (!SD.begin(SD_CS)) {
     Serial.println(F("FAILED"));
+    Serial.println(F("Check:"));
+    Serial.println(F("- SD card inserted?"));
+    Serial.println(F("- Wiring: CS->8, MOSI->11, MISO->12, SCK->13"));
+    Serial.println(F("- 5V and GND connected?"));
   } else {
     Serial.println(F("OK"));
     sdReady = true;
@@ -64,22 +135,48 @@ void setup() {
         f.println(F("Timestamp,Temperature(C),Humidity(%),Pressure(hPa),Altitude(m)"));
         f.close();
         Serial.println(F("Created FL15.CSV"));
+      } else {
+        Serial.println(F("Cannot create file"));
+        sdReady = false;
       }
     } else {
       Serial.println(F("FL15.CSV exists"));
     }
   }
   
-  // Initialize DHT12
-  Serial.print(F("Init DHT12... "));
+  // Initialize DHT12 with diagnostics
+  Serial.print(F("Init DHT12 (Pin "));
+  Serial.print(DHTPIN);
+  Serial.print(F(")... "));
   dht.begin();
-  Serial.println(F("OK"));
+  delay(2000); // DHT needs time to stabilize
+  
+  // Test read
+  float testH = dht.readHumidity();
+  float testT = dht.readTemperature();
+  
+  if (isnan(testH) || isnan(testT)) {
+    Serial.println(F("FAILED"));
+    Serial.println(F("Check:"));
+    Serial.println(F("- DHT12 wiring: VCC->5V, GND->GND, DATA->Pin2"));
+    Serial.println(F("- Is it DHT12 (not DHT11 or DHT22)?"));
+    Serial.println(F("- Try adding 10K pull-up resistor"));
+  } else {
+    Serial.println(F("OK"));
+    Serial.print(F("  Test: "));
+    Serial.print(testT);
+    Serial.print(F("C, "));
+    Serial.print(testH);
+    Serial.println(F("%"));
+  }
   
   // Initialize BMP280
-  Serial.print(F("Init BMP280... "));
+  Serial.print(F("Init BMP280 (I2C)... "));
   if (!bmp.begin(0x76)) {
+    Serial.print(F("0x76 failed, trying 0x77... "));
     if (!bmp.begin(0x77)) {
       Serial.println(F("FAILED"));
+      Serial.println(F("Check I2C wiring: SDA->A4, SCL->A5"));
       while(1);
     }
   }
